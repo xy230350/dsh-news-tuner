@@ -1,0 +1,7 @@
+- insert:
+    - id: dsh-news-tuner
+      name: 'dsh-news-tuner'
+      inject:
+        - webServer
+      config:
+        newsDir: 'E:\个人归档\我的档案\新闻'
