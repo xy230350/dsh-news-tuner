@@ -1,0 +1,14 @@
+{
+  "name": "News Tuner",
+  "description": "Rank news by your own life: drag weights in settings, fetching follows them.",
+  "settings": {
+    "title": "News preferences",
+    "hint": "Raise a category and it moves up. Save, then the next fetch follows it.",
+    "save": "Save",
+    "fetchNow": "Fetch now",
+    "place": "Where I live",
+    "blocked": "Blocked words (comma separated)",
+    "latest": "Latest fetch",
+    "empty": "No data yet. Press Fetch now."
+  }
+}
