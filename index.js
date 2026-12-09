@@ -31,9 +31,6 @@ const DEFAULT_PREF = {
   local: ['昆明', '云南', '曲靖'],
   role: 'student',
   onboarded: false,
-  // 他点过「不看 / 多来点」之后攒出来的偏好：cat 按类别、src 按来源，都是加减分
-  learn: { cat: {}, src: {} },
-  hidden_links: [],
 }
 
 function readJson(file, fallback) {
@@ -146,30 +143,6 @@ export function apply(ctx, config = {}) {
             writeJson(path.join(newsDir, PREF_FILE), next)
             return send(res, 200, { ok: true, pref: next })
           }
-        }
-
-        if (url.pathname === '/news-tuner/feedback' && req.method === 'POST') {
-          // 他说「这条不想看 / 多来点」，就记一笔，下一次抓取按这个调分数
-          const body = JSON.parse((await readBody(req)) || '{}')
-          const pref = readPref(newsDir)
-          const learn = pref.learn && typeof pref.learn === 'object' ? pref.learn : { cat: {}, src: {} }
-          learn.cat = learn.cat || {}
-          learn.src = learn.src || {}
-          const step = body.kind === 'more' ? 1 : -1
-          for (const c of body.life || []) {
-            const v = Number(learn.cat[c] || 0) + 0.1 * step
-            learn.cat[c] = Math.max(-1, Math.min(1, Math.round(v * 100) / 100))
-          }
-          if (body.src) {
-            const v = Number(learn.src[body.src] || 0) + 0.2 * step
-            learn.src[body.src] = Math.max(-2, Math.min(2, Math.round(v * 100) / 100))
-          }
-          const hidden = new Set(pref.hidden_links || [])
-          if (body.kind === 'hide' && body.link) hidden.add(body.link)
-          if (body.kind === 'more' && body.link) hidden.delete(body.link)
-          const next = { ...pref, learn, hidden_links: [...hidden].slice(-2000) }
-          writeJson(path.join(newsDir, PREF_FILE), next)
-          return send(res, 200, { ok: true, prefer: learn })
         }
 
         if (url.pathname === '/news-tuner/fetch' && req.method === 'POST') {

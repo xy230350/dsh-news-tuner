@@ -57,17 +57,3 @@ plugin_manager: set_bundle       dsh-news-tuner  enabled=true
 ## 许可
 
 MIT
-
-## 发布（等你方便时）
-
-**推 GitHub**：网页新建空仓库 `dsh-news-tuner`（什么都别勾）→ 双击本目录 `推上GitHub.bat`。
-提示登录时用户名 `xy230350`，密码栏填 Personal Access Token。
-
-**发 npm**（要上架插件市场才需要）：
-
-```bash
-npm login          # 浏览器里登录你的 npm 账号
-npm publish        # 在本目录执行
-```
-
-包名 `dsh-news-tuner` 目前无人占用。
