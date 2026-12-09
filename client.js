@@ -1,4 +1,4 @@
-/**
+﻿/**
  * dsh-news-tuner — Client 半边。
  *
  * 照 dsh-douyin-browser-local 的写法来：走 window.__ModuleLoader__，
@@ -43,11 +43,20 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null)
       const [msg, setMsg] = useState('')
       const [busy, setBusy] = useState(false)
+      const fetchNowRef = React.useRef(null)
 
       useEffect(() => {
         fetch('/news-tuner/api', { cache: 'no-store' })
           .then((r) => r.json())
-          .then((j) => { setPref(j.pref); setData(j.data) })
+          .then((j) => {
+            setPref(j.pref)
+            setData(j.data)
+            // 今天还没有数据就自己抓一次，省得每次手动点
+            const today = new Date()
+            const stamp = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
+            const has = j.data && String(j.data.date || '').startsWith(stamp)
+            if (!has) setTimeout(() => fetchNowRef.current && fetchNowRef.current(), 300)
+          })
           .catch((e) => setMsg('读不到偏好：' + (e && e.message ? e.message : e)))
       }, [])
 
@@ -82,8 +91,20 @@ window.__ModuleLoader__.load({
           .catch((e) => setMsg('抓取没跑起来：' + (e && e.message ? e.message : e)))
           .then(() => setBusy(false))
       }
+      fetchNowRef.current = fetchNow
 
       const top = (data && data.top) || []
+      const vote = (it, kind) => {
+        fetch('/news-tuner/feedback', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ kind, link: it.link, src: it.src, life: it.life || [] }),
+        })
+          .then((r) => r.json())
+          .then(() => setMsg(kind === 'hide' ? '这条以后会压低，同类的也会。' : '这条以后会多给，同类的也会。'))
+          .catch((e) => setMsg('没记上：' + (e && e.message ? e.message : e)))
+      }
+      // 屏蔽词 / 所在地已从界面移除（用不上）：列表只按滑块重排
       const ranked = top
         .map((it) => {
           const life = it.life || []
@@ -110,30 +131,6 @@ window.__ModuleLoader__.load({
             h('div', { style: S.val }, Number(pref.weights[c.key] == null ? 1 : pref.weights[c.key]).toFixed(1)),
           )),
 
-          h('div', { style: { marginTop: 16 } },
-            h('div', { style: Object.assign({}, S.muted, { marginBottom: 6 }) }, '我所在的地方'),
-            h('input', {
-              style: S.input,
-              value: (pref.local || []).join(','),
-              placeholder: '昆明,云南,曲靖',
-              onChange: (e) => setPref(Object.assign({}, pref, {
-                local: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
-              })),
-            }),
-          ),
-
-          h('div', { style: { marginTop: 14 } },
-            h('div', { style: Object.assign({}, S.muted, { marginBottom: 6 }) }, '屏蔽词（逗号分隔）'),
-            h('input', {
-              style: S.input,
-              value: (pref.blocked_words || []).join(','),
-              placeholder: '例：股市,彩票',
-              onChange: (e) => setPref(Object.assign({}, pref, {
-                blocked_words: e.target.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean),
-              })),
-            }),
-          ),
-
           h('div', { style: { marginTop: 18, display: 'flex', alignItems: 'center' } },
             h('button', { style: S.btn, onClick: save, disabled: busy }, busy ? '处理中…' : '保存偏好'),
             h('button', { style: S.btnGhost, onClick: fetchNow, disabled: busy }, '现在抓一次'),
@@ -151,10 +148,20 @@ window.__ModuleLoader__.load({
             : ranked.map((it, i) => h('div', { key: it.link || it.title, style: S.item },
                 h('div', { style: S.rank }, String(i + 1)),
                 h('div', { style: S.title },
-                  h('div', null, it.title),
+                  h('a', { href: it.link, target: '_blank', rel: 'noreferrer', style: { color: 'inherit', textDecoration: 'none' } }, it.title),
                   h('div', { style: S.muted }, (it.src || '') + ' · ' + (it.time || '')),
                 ),
                 h('div', { style: S.meta }, Number(it.now).toFixed(1)),
+                h('button', {
+                  title: '这条不想看',
+                  onClick: () => vote(it, 'hide'),
+                  style: { border: 'none', background: 'transparent', color: 'var(--text-tertiary,#999)', cursor: 'pointer', padding: '0 2px', fontSize: 15 },
+                }, '×'),
+                h('button', {
+                  title: '这类多来点',
+                  onClick: () => vote(it, 'more'),
+                  style: { border: 'none', background: 'transparent', color: 'var(--text-tertiary,#999)', cursor: 'pointer', padding: '0 2px', fontSize: 13 },
+                }, '↑'),
               )),
         ),
       )

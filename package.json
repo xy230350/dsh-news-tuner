@@ -1,6 +1,6 @@
 {
   "name": "dsh-news-tuner",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "不用注册、不上传：5 个滑块轻松调节，拖一下列表立刻重排的新闻筛选器（DeepSeek Harness 插件）",
   "license": "MIT",
@@ -36,7 +36,8 @@
     }
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": ">=0.2.2-rc.0"
   },
   "keywords": [
     "dsh-plugin",

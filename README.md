@@ -19,6 +19,11 @@
 - 不做摘要、不调大模型、不收费；
 - 不替你决定“哪条重要”——顺序只由你的滑块和抓取规则决定。
 
+## 安全
+
+- 插件开在宿主的 HTTP 端口上，但每条请求先过 `connection.requestRejection`：Host/Origin 不对、或没带浏览器认证的请求，直接 401/403，读写和触发生效都到不了；
+- 需要 DeepSeek Harness **0.2.3 及以上**（`engines.dsh` 已限定）。
+
 ## 打分怎么算
 
 ```
@@ -57,3 +62,17 @@ plugin_manager: set_bundle       dsh-news-tuner  enabled=true
 ## 许可
 
 MIT
+
+## 发布（等你方便时）
+
+**推 GitHub**：网页新建空仓库 `dsh-news-tuner`（什么都别勾）→ 双击本目录 `推上GitHub.bat`。
+提示登录时用户名 `xy230350`，密码栏填 Personal Access Token。
+
+**发 npm**（要上架插件市场才需要）：
+
+```bash
+npm login          # 浏览器里登录你的 npm 账号
+npm publish        # 在本目录执行
+```
+
+包名 `dsh-news-tuner` 目前无人占用。

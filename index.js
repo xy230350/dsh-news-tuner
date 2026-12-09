@@ -17,7 +17,7 @@ import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 export const name = 'dsh-news-tuner'
-export const inject = ['webServer']
+export const inject = ['webServer', 'connection']
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_NEWS_DIR = path.join(os.homedir(), '.dsh-news-tuner')
@@ -31,6 +31,9 @@ const DEFAULT_PREF = {
   local: ['昆明', '云南', '曲靖'],
   role: 'student',
   onboarded: false,
+  // 他点过「不看 / 多来点」之后攒出来的偏好：cat 按类别、src 按来源，都是加减分
+  learn: { cat: {}, src: {} },
+  hidden_links: [],
 }
 
 function readJson(file, fallback) {
@@ -106,6 +109,15 @@ function send(res, status, payload) {
   res.end(body)
 }
 
+/** 纯文本回执：准入检查挡下来的时候用。*/
+function sendText(res, status, text) {
+  res.writeHead(status, {
+    'content-type': 'text/plain; charset=utf-8',
+    'cache-control': 'no-store',
+  })
+  res.end(text)
+}
+
 function readBody(req) {
   return new Promise((resolve) => {
     let raw = ''
@@ -131,6 +143,11 @@ export function apply(ctx, config = {}) {
       kind: 'prefix',
       path: '/news-tuner',
       async handler(req, res) {
+        // 先过宿主的准入检查：Host/Origin + 浏览器认证。
+        // 没过就回 401/403，谁也调不到后面的读写（包括触发生效的 /fetch）。
+        const rejection = ctx.connection.requestRejection({ headers: req.headers })
+        if (rejection) return sendText(res, rejection, rejection === 401 ? 'Unauthorized' : 'Forbidden')
+
         const url = new URL(req.url || '/news-tuner', 'http://127.0.0.1')
 
         if (url.pathname === '/news-tuner/api') {
@@ -143,6 +160,30 @@ export function apply(ctx, config = {}) {
             writeJson(path.join(newsDir, PREF_FILE), next)
             return send(res, 200, { ok: true, pref: next })
           }
+        }
+
+        if (url.pathname === '/news-tuner/feedback' && req.method === 'POST') {
+          // 他说「这条不想看 / 多来点」，就记一笔，下一次抓取按这个调分数
+          const body = JSON.parse((await readBody(req)) || '{}')
+          const pref = readPref(newsDir)
+          const learn = pref.learn && typeof pref.learn === 'object' ? pref.learn : { cat: {}, src: {} }
+          learn.cat = learn.cat || {}
+          learn.src = learn.src || {}
+          const step = body.kind === 'more' ? 1 : -1
+          for (const c of body.life || []) {
+            const v = Number(learn.cat[c] || 0) + 0.1 * step
+            learn.cat[c] = Math.max(-1, Math.min(1, Math.round(v * 100) / 100))
+          }
+          if (body.src) {
+            const v = Number(learn.src[body.src] || 0) + 0.2 * step
+            learn.src[body.src] = Math.max(-2, Math.min(2, Math.round(v * 100) / 100))
+          }
+          const hidden = new Set(pref.hidden_links || [])
+          if (body.kind === 'hide' && body.link) hidden.add(body.link)
+          if (body.kind === 'more' && body.link) hidden.delete(body.link)
+          const next = { ...pref, learn, hidden_links: [...hidden].slice(-2000) }
+          writeJson(path.join(newsDir, PREF_FILE), next)
+          return send(res, 200, { ok: true, prefer: learn })
         }
 
         if (url.pathname === '/news-tuner/fetch' && req.method === 'POST') {
