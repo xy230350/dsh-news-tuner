@@ -4,29 +4,70 @@
  * 用法：node fetch.js --data-dir <目录>
  * 读 <目录>/偏好.json，写 <目录>/data/YYYY-MM-DD.json。
  *
+ * 源清单读同目录的 sources.json（与 _runtime/tools/每日要闻.py 共用一份），
+ * 读不到就用文件末尾的兜底列表。
+ *
  * 打分 = 源权重 + 生活相关（1.5 × min(命中类别权重和, 2)） + 热度
  *        不沾生活、又不是科技源、也没有热度 → −4
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const args = process.argv.slice(2)
 const di = args.indexOf('--data-dir')
 const DATA_DIR = di >= 0 ? args[di + 1] : path.join(os.homedir(), '.dsh-news-tuner')
 
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const SOURCES_FILE = path.join(HERE, 'sources.json')
+
 const CLASSES = ['钱', '活', '用', '本地', '出行']
 const DEFAULT_PREF = { weights: Object.fromEntries(CLASSES.map((c) => [c, 1])), blocked_words: [], blocked_src: [], local: ['昆明', '云南', '曲靖'], role: 'student', onboarded: false }
 
-const FEEDS = [
-  ['中新网·国内', 'https://www.chinanews.com.cn/rss/scroll-news.xml', 2.6, 'cn'],
-  ['中新网·财经', 'https://www.chinanews.com.cn/rss/finance.xml', 2.0, 'cn'],
-  ['中新网·社会', 'https://www.chinanews.com.cn/rss/society.xml', 1.6, 'cn'],
-  ['IT之家', 'https://www.ithome.com/rss/', 1.2, 'tech'],
-  ['少数派', 'https://sspai.com/feed', 0.9, 'tech'],
-  ['机核', 'https://www.gcores.com/rss', 1.0, 'tech'],
-]
-const TECH_SRC = new Set(['IT之家', '少数派', '机核', 'Hacker News', 'Lobsters'])
+// 社区源的「热度」换算：按源的 kind 从 sources.json 里挑
+const BOOST = {
+  'Hacker News': (h) => Math.min((h.points || 0) / 150, 3),
+  Lobsters: (h) => Math.min((h.score || 0) / 40, 2),
+}
+
+function loadSources() {
+  const fallback = {
+    rss: [
+      ['中新网·国内', 'https://www.chinanews.com.cn/rss/scroll-news.xml', 2.6, 'cn'],
+      ['中新网·财经', 'https://www.chinanews.com.cn/rss/finance.xml', 2.0, 'cn'],
+      ['中新网·社会', 'https://www.chinanews.com.cn/rss/society.xml', 1.6, 'cn'],
+      ['IT之家', 'https://www.ithome.com/rss/', 1.2, 'tech'],
+      ['少数派', 'https://sspai.com/feed', 0.9, 'tech'],
+      ['机核', 'https://www.gcores.com/rss', 1.0, 'tech'],
+    ],
+    json: [
+      ['Hacker News', 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=15', 1.4, 'hn'],
+      ['Lobsters', 'https://lobste.rs/hottest.json', 1.3, 'lob'],
+    ],
+  }
+  try {
+    const cfg = JSON.parse(fs.readFileSync(SOURCES_FILE, 'utf8'))
+    const rss = (Array.isArray(cfg.rss) ? cfg.rss : [])
+      .filter((s) => s && s.src && s.url)
+      .map((s) => [s.src, s.url, Number(s.w) || 1, s.kind || ''])
+    const json = (Array.isArray(cfg.json) ? cfg.json : [])
+      .filter((s) => s && s.src && s.url)
+      .map((s) => [s.src, s.url, Number(s.w) || 1, s.kind || ''])
+    if (rss.length) return { rss, json }
+  } catch {
+    // 源清单坏了就用兜底，不让抓取整个挂掉
+  }
+  return fallback
+}
+
+const SOURCES = loadSources()
+
+// 科技/生活类源：用来兜底，不让时政通稿把科技整条挤没
+const TECH_KINDS = new Set(['tech', 'hn', 'lob', 'gh'])
+const TECH_SRC = new Set(
+  [...SOURCES.rss, ...SOURCES.json].filter((s) => TECH_KINDS.has(s[3])).map((s) => s[0]),
+)
 
 // 通稿腔：加快推进/发布行动计划/惠民/捷报频传 这类，降权不删除
 const GOV = /(加快|推进|促进|深化|打造|建设|实施)(.{0,8})(行动|计划|试点|示范|工程)|民众|群众|惠民|捷报频传|同场竞技|座谈|调研/
@@ -131,7 +172,7 @@ async function main() {
   const items = []
   const errors = []
 
-  for (const [src, url, w] of FEEDS) {
+  for (const [src, url, w] of SOURCES.rss) {
     try {
       const xml = await get(url)
       for (const it of parseRss(xml)) items.push({ ...it, src, w, boost: 0 })
@@ -140,13 +181,11 @@ async function main() {
     }
   }
 
-  for (const [src, url, w, boost] of [
-    ['Hacker News', 'https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=15', 1.4, (h) => Math.min((h.points || 0) / 150, 3)],
-    ['Lobsters', 'https://lobste.rs/hottest.json', 1.3, (h) => Math.min((h.score || 0) / 40, 2)],
-  ]) {
+  for (const [src, url, w] of SOURCES.json) {
     try {
       const data = JSON.parse(await get(url))
       const list = Array.isArray(data) ? data : data.hits || []
+      const boost = BOOST[src] || (() => 0)
       for (const h of list.slice(0, 15)) {
         const link = h.url || h.comments_url || `https://news.ycombinator.com/item?id=${h.objectID || ''}`
         const raw = h.title || h.comments_url || ''
