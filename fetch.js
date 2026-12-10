@@ -238,11 +238,11 @@ async function main() {
   }
   fs.writeFileSync(path.join(outDir, `${stamp}.json`), JSON.stringify(payload, null, 1), 'utf8')
 
-  // 给人看的版本：只留 5 条，同一来源最多 2 条，免得一家的稿子占满
-  const KEEP = 5
+  // 给人看的版本：从全部条目里挑 10 条，同一来源最多 2 条，免得一家的稿子占满
+  const KEEP = 10
   const keep = []
   const perSrc = new Map()
-  for (const it of top) {
+  for (const it of clean) {
     const n = perSrc.get(it.src) || 0
     if (n >= 2) continue
     perSrc.set(it.src, n + 1)
@@ -252,7 +252,7 @@ async function main() {
   const lines = [`# 每日要闻 ${stamp} ${payload.date.slice(11)}`, '', `今日留下 ${keep.length} 条（共抓 ${clean.length} 条）`, '']
   keep.forEach((it, i) => {
     lines.push(`${i + 1}. **${it.title}**  `)
-    lines.push(`   ${it.src} · ${it.time} · <${it.link}>`)
+    lines.push(`   ${it.src} · ${fmt(it.time)} · <${it.link}>`)
   })
   fs.writeFileSync(path.join(DATA_DIR, `${stamp}.md`), lines.join('\n') + '\n', 'utf8')
 
