@@ -142,12 +142,10 @@ export function apply(ctx, config = {}) {
     ctx.webServer.register({
       kind: 'prefix',
       path: '/news-tuner',
+      // 0.3 起由宿主做准入（WebRoute.auth）：required = 必须过浏览器认证，
+      // 拒绝由宿主回 401/403；handler 里不再自己调 connection.requestRejection（0.3 已删除）。
+      auth: 'required',
       async handler(req, res) {
-        // 先过宿主的准入检查：Host/Origin + 浏览器认证。
-        // 没过就回 401/403，谁也调不到后面的读写（包括触发生效的 /fetch）。
-        const rejection = ctx.connection.requestRejection({ headers: req.headers })
-        if (rejection) return sendText(res, rejection, rejection === 401 ? 'Unauthorized' : 'Forbidden')
-
         const url = new URL(req.url || '/news-tuner', 'http://127.0.0.1')
 
         if (url.pathname === '/news-tuner/api') {
